@@ -1,0 +1,43 @@
+# Local environment files and secrets
+.env
+.env.*
+!.env.example
+
+# Python virtual environments & caches
+venv/
+.venv/
+**/venv/
+**/.venv/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Local databases, uploaded files, dumps, and runtime logs
+*.sqlite3
+*.sqlite3-*
+data.json
+media/
+debug.log
+*.log
+debug_*.csv
+*.bak
+
+# Frontend dependencies and build output
+frontend/node_modules/
+frontend/dist/
+
+# Local build/test output and scratch utilities
+staticfiles/
+test_out.txt
+scratch*.py
+benchmark_models_results.txt
+
+# IDE & OS runtime files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.github/modernize/
