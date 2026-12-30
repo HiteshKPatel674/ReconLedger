@@ -479,15 +479,13 @@ Suggested screenshots:
 
 Example:
 
-```markdown
+## Application Screenshots
+
+### Login
+![Login](docs/screenshots/login.png)
+
+### Financial Dashboard
 ![Dashboard](docs/screenshots/dashboard.png)
-
-![Payments](docs/screenshots/payments.png)
-
-![Reconciliation](docs/screenshots/reconciliation.png)
-```
-
-Only add screenshots that exist in the repository. Remove customer names, email addresses, phone numbers, and other sensitive information before publishing.
 
 ---
 
