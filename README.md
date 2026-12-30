@@ -1,177 +1,525 @@
 # PaytmReconcile
 
-Enterprise-style merchant billing, payment collection, and reconciliation platform built with **Django 5 / Django REST Framework**, **PostgreSQL**, **Celery/Redis**, and **React 19 / Vite**.
+### A Full-Stack Financial Operations & Payment Reconciliation Platform
 
-> **Status:** Local portfolio application — **PostgreSQL 19.0 backend suite `351/351` passing**, **frontend unit tests `19/19` passing**, **production build passing**, **`oxlint` `0` errors / `29` warnings**. Payments, Cash Received, and refunds operate in **merchant-recorded / development-simulation** mode without live external PSP webhooks.
+PaytmReconcile is a full-stack application built to simplify how businesses manage invoices, track customer payments, monitor outstanding balances, and reconcile incoming transactions.
+
+The idea behind this project is straightforward: financial operations should be easier to understand, easier to track, and less dependent on manual calculations.
+
+Instead of managing invoices, payments, refunds, and reconciliation records across different places, merchants can use one workspace to monitor their financial activity and investigate discrepancies.
+
+I built PaytmReconcile to explore the engineering challenges behind financial software, particularly transaction integrity, payment allocation, merchant-level data isolation, and accurate financial calculations.
+
+> **Project status:** Local portfolio project. The backend and frontend test suites have passed their latest recorded verification runs. Payment and refund workflows currently use internal records and development simulations, not live payment-provider settlement.
+
+---
+
+## What Can You Do With PaytmReconcile?
+
+### 1. Customer Management
+- Create, update, and manage customer profiles.
+- Search customers by name, email, or phone number.
+- View customer-wise financial activity.
+- Track invoices, payments, and outstanding balances for individual customers.
+
+### 2. Invoice Management
+- Create invoices with multiple line items.
+- Manage invoice statuses, including Draft, Issued, Overdue, Paid, and Cancelled.
+- Track invoice totals and outstanding balances.
+- Associate multiple payments with a single invoice.
+
+### 3. Payment Management
+- Record and track payment transactions.
+- Filter payments by customer, status, payment method, reconciliation status, invoice, and date range.
+- View customer-wise payment summaries.
+- Distinguish between applied and unapplied payment amounts.
+- Import bank statements for reconciliation workflows.
+
+### 4. Payment Reconciliation
+- Match incoming payments against outstanding invoices.
+- Support exact and rule-based matching.
+- Identify unmatched transactions.
+- Review, confirm, or reject reconciliation suggestions.
+- Maintain associated reconciliation history.
+
+### 5. Refund Management
+- Identify overpayments and excess payment amounts.
+- Track refund obligations.
+- View the original payment, invoice, and customer information.
+- Understand how refund amounts are calculated.
+- Maintain internal refund records and financial breakdowns.
+
+### 6. Financial Dashboard & Reports
+- Monitor key financial metrics.
+- Track outstanding receivables.
+- View payment trends and reconciliation summaries.
+- Review financial activity through charts and visual summaries.
+- Generate reports and CSV exports.
+
+### 7. Bill Management & OCR
+- Upload bill images.
+- Extract relevant information using EasyOCR and OpenCV.
+- Review and correct extracted information before creating financial records.
+
+### 8. Voice-Assisted Workflows
+- Local speech transcription using faster-whisper.
+- Intent extraction using Ollama.
+- Approval-based execution for supported financial voice actions.
+
+### 9. Notifications
+- Receive merchant-level notifications.
+- Track read and unread notifications.
+- View updates related to financial activity.
+
+---
+
+## Technology Stack
+
+| Layer | Technologies |
+|---|---|
+| Backend | Python, Django 5, Django REST Framework |
+| Frontend | React 19, Vite |
+| Styling | Tailwind CSS |
+| Database | PostgreSQL |
+| Authentication | JWT |
+| Background Processing | Celery, Redis |
+| Financial Calculations | Python Decimal |
+| Charts | Recharts |
+| OCR | EasyOCR, OpenCV |
+| Speech Processing | faster-whisper |
+| Local LLM | Ollama |
+| Testing | Django Test Framework, Node.js Tests |
+| Version Control | Git, GitHub |
 
 ---
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    UI["React 19 + Vite Dashboard"] -->|JWT Bearer / REST| API["Django 5 + DRF API"]
-    API --> SVC["Domain Services\n(payments, invoices, reconciliation, voice)"]
-    SVC --> DB[("PostgreSQL 19\n(myproject_db)")]
-    API -->|/api/v1/health & /ready| OPS["Liveness / Readiness Probes"]
-    SVC -.->|on_commit task dispatch| REDIS[("Redis Broker")]
-    REDIS -.-> CELERY["Celery Worker\n(Imports & Reconciliation)"]
-    SVC --> AI["Local OCR / Voice\n(EasyOCR, faster-whisper, Ollama)"]
-```
+The application follows a frontend-backend architecture. React handles the user interface, while Django REST Framework exposes APIs for financial operations and business logic.
 
-### Core Financial Rules
-- One `PaymentTransaction` maps to at most one `Invoice`; multiple transactions can settle a single invoice.
-- All monetary calculations use `Decimal` and delegate to `payments/balances.py`.
-- `applied_amount` is capped at canonical `outstanding`; excess is tracked in `unapplied_amount` / `REFUND_PENDING`.
-- `PENDING` and `FAILED` transactions never count as captured receipts.
-- Unlinked cash never reduces invoice outstanding balances.
-- Row-level locks follow a strict order (`ReconciliationRecord → Invoice → PaymentTransaction → Refund`) with PostgreSQL-safe `select_for_update(of=('self',))` on nullable outer joins.
-- Merchant-level tenant isolation is enforced server-side on all APIs.
+```mermaid
+flowchart TB
+    U[Merchant / User] --> FE[React Frontend]
+    FE --> API[Django REST Framework API]
+
+    API --> AUTH[Authentication]
+    API --> CUST[Customer Management]
+    API --> INV[Invoice Management]
+    API --> PAY[Payment Management]
+    API --> REC[Reconciliation Engine]
+    API --> REF[Refund Management]
+    API --> REP[Reports and Dashboard]
+
+    AUTH --> DB[(PostgreSQL)]
+    CUST --> DB
+    INV --> DB
+    PAY --> DB
+    REC --> DB
+    REF --> DB
+    REP --> DB
+
+    API --> TASK[Celery Tasks]
+    TASK --> REDIS[(Redis)]
+
+    API --> OCR[EasyOCR / OpenCV]
+    API --> VOICE[faster-whisper / Ollama]
+```
 
 ---
 
-## Repository Structure
+## Financial Integrity & Business Rules
+
+One of the most important parts of this project is getting the financial calculations right.
+
+A payment system cannot simply add and subtract amounts without considering payment status, invoice allocation, refunds, and outstanding balances.
+
+PaytmReconcile follows these core rules:
+
+1. **One payment, at most one invoice:** A payment transaction can be allocated to no more than one invoice.
+2. **Multiple payments per invoice:** An invoice can be settled using multiple payment transactions.
+3. **Outstanding balance protection:** New payment allocations cannot exceed the invoice's canonical outstanding balance.
+4. **Unapplied excess:** Excess payment amounts are tracked separately instead of being incorrectly allocated to another invoice.
+5. **Payment status awareness:** Pending and failed transactions are excluded from settled payment totals.
+6. **Unlinked payments:** A captured payment without an invoice does not reduce invoice outstanding balances.
+7. **Decimal precision:** Financial calculations use Python's `Decimal` instead of binary floating-point arithmetic.
+8. **Merchant isolation:** Merchants can access only records belonging to their authorized business.
+9. **Concurrency protection:** Financial allocation paths use database transactions and row-level locking where required.
+10. **Auditability:** Financial and reconciliation operations maintain associated audit information.
+
+The canonical financial balance logic is maintained in:
 
 ```text
-paytm_ai/
-├── authentication/      # Custom email User, JWT auth, atomic registration
-├── customers/           # Merchant profiles, customers, Customer Financials API
-├── invoices/            # Multi-item invoices, draft/issue/cancel/paid lifecycle
-├── payments/            # Payment requests, Cash Received, direct collection, imports, refunds
-├── reconciliation/      # Deterministic matching engine, manual review, PG concurrency tests
-├── bills/               # Bill image upload, EasyOCR extraction, manual review, invoice creation
-├── dashboard/           # Merchant summary KPIs & review queue
-├── reports/             # Financial reports, trends, overdue invoices, CSV export
-├── notifications/       # Merchant notifications & read tracking
-├── voice/               # Speech transcription, intent extraction, signed single-use execution
-├── common/              # Financial audit log & health/readiness probes
-├── config/              # Django settings, URLs, Celery config
-├── scripts/data_migration/ # Read-only SQLite snapshot & preflight utilities
-└── frontend/            # React 19 + Vite + Tailwind dashboard
+payments/balances.py
 ```
 
 ---
 
-## Local Setup
+## Getting Started
 
-- **Prerequisites**: Python 3.12+, Node.js 20+, PostgreSQL 15+ (tested on PostgreSQL 19.0).
-- **Optional local integrations**: Redis (only for non-eager Celery workers; core workflows work with `CELERY_TASK_ALWAYS_EAGER=True`) and Ollama (only for Voice AI intent parsing; Bill OCR uses EasyOCR + OpenCV independently). See `../LOCAL_SETUP_GUIDE.md` for Windows instructions.
+The following instructions explain how to run the project locally on Windows.
 
-### Backend Setup
+### Prerequisites
+
+Install the following:
+
+- Python 3.12+
+- Node.js 20+
+- PostgreSQL
+- Git
+
+Optional services:
+
+- Redis — required for non-eager Celery background processing.
+- Ollama — required for local voice intent extraction.
+
+### 1. Clone the Repository
+
+```bash
+git clone https://github.com/HiteshKPatel674/paytm_ai.git
+
+cd paytm_ai
+```
+
+### 2. Create a Virtual Environment
 
 ```powershell
-cd paytm_ai
 python -m venv venv
+
 .\venv\Scripts\Activate.ps1
+```
+
+### 3. Install Backend Dependencies
+
+```bash
 pip install -r requirements.txt
+```
+
+### 4. Configure Environment Variables
+
+Create a local environment file from the example:
+
+```powershell
 Copy-Item .env.example .env
-# Edit .env locally with your PostgreSQL DATABASE_URL (never commit .env)
+```
+
+Update `.env` with your local configuration.
+
+Example configuration:
+
+```env
+DEBUG=True
+
+SECRET_KEY=replace-with-your-own-local-secret-key
+
+DATABASE_URL=postgresql://paytm_user:your_password@127.0.0.1:5432/myproject_db
+
+ALLOWED_HOSTS=localhost,127.0.0.1
+
+CORS_ALLOW_ALL_ORIGINS=False
+
+CORS_ALLOWED_ORIGINS=http://localhost:5173,http://127.0.0.1:5173
+
+CELERY_BROKER_URL=redis://localhost:6379/0
+
+CELERY_TASK_ALWAYS_EAGER=True
+```
+
+**Important:** These are example values. Configure the database credentials and secret key for your own environment. Never commit your actual `.env` file.
+
+### 5. Apply Database Migrations
+
+Make sure PostgreSQL is running and the configured database exists.
+
+```bash
 python manage.py migrate
+```
+
+### 6. Create a Superuser
+
+Optional, if you need access to Django Admin:
+
+```bash
+python manage.py createsuperuser
+```
+
+### 7. Start the Backend
+
+```bash
 python manage.py runserver
 ```
 
-### Frontend Setup
+Backend:
 
-```powershell
-cd paytm_ai\frontend
+`http://127.0.0.1:8000/`
+
+### 8. Start the Frontend
+
+Open another terminal:
+
+```bash
+cd frontend
+
 npm install
+
 npm run dev
 ```
 
+Frontend:
+
+`http://localhost:5173/`
+
 ---
 
-## Environment Variables (No Secrets Included)
+## API Overview
 
-| Variable | Purpose | Default / Note |
+Application APIs are organized under:
+
+`/api/v1/`
+
+| Module | Endpoint | Purpose |
 |---|---|---|
-| `DATABASE_URL` | PostgreSQL or SQLite connection URI | Falls back to local SQLite if unset |
-| `DEBUG` | Development flag | `True` locally; **must be `False`** in production |
-| `SECRET_KEY` | Django signing key | Required ≥50 non-default chars when `DEBUG=False` |
-| `ALLOWED_HOSTS` | Comma-separated hostnames | Required explicit list when `DEBUG=False` |
-| `CORS_ALLOW_ALL_ORIGINS` | Wildcard CORS toggle | Must be `False` in production |
-| `CORS_ALLOWED_ORIGINS` | Allowed frontend origins | Explicit list |
-| `CSRF_TRUSTED_ORIGINS` | Trusted CSRF origins | Match TLS proxy hostnames |
-| `CELERY_BROKER_URL` | Redis broker URL | `redis://localhost:6379/0` |
-| `CELERY_TASK_ALWAYS_EAGER` | Run Celery tasks inline | Defaults to `DEBUG` |
-| `THROTTLE_RATE_AUTH` / `VOICE` / `OCR` / `EXPORT` | DRF scoped rate limits | `60/minute` (auth/voice), `30/minute` (ocr/export) |
-| `WHISPER_MODEL` / `VOICE_INTENT_MODEL` | Local voice model selection | `small` / `qwen3` |
+| Authentication | `/auth/register/` | Merchant registration |
+| Authentication | `/auth/login/` | User login |
+| Authentication | `/auth/token/refresh/` | Refresh JWT |
+| Authentication | `/auth/me/` | Current user profile |
+| Customers | `/customers/` | Customer management |
+| Customer Financials | `/customer-financials/` | Customer financial summaries |
+| Invoices | `/invoices/` | Invoice management |
+| Payments | `/payments/` | Payment listing and filtering |
+| Payment Summary | `/payments/summary/` | Payment summary |
+| Payment Requests | `/payment-requests/` | Payment request management |
+| Refunds | `/refunds/` | Refund management |
+| Reconciliation | `/reconciliation/` | Reconciliation records |
+| Reports | `/reports/` | Financial reports |
+| Notifications | `/notifications/` | Merchant notifications |
+| Bills | `/bills/` | Bill upload and OCR |
+| Voice | `/voice/` | Voice-assisted workflows |
+| Health | `/health/` | Application liveness |
+| Readiness | `/ready/` | Database readiness |
 
----
+### Customer-wise Payment Filtering
 
-## Key API Endpoints (under `/api/v1/`)
+The payment listing API supports multiple filters that can be combined.
 
-- **Ops**: `GET /health/` (liveness), `GET /ready/` (DB readiness)
-- **Auth**: `POST /auth/register/`, `POST /auth/login/`, `POST /auth/token/refresh/`, `GET/PATCH /auth/me/`
-- **Customers & Financials**: `GET/POST /customers/`, `GET/PATCH/DELETE /customers/<uuid>/`, `GET /customer-financials/`, `GET/PATCH /merchant/`
-- **Invoices**: `GET/POST /invoices/`, `GET/PATCH/DELETE /invoices/<uuid>/`, `POST /invoices/<uuid>/issue/`, `POST /invoices/<uuid>/cancel/`, `POST /invoices/<uuid>/collect/`
-- **Payments & Requests**: `GET/POST /payment-requests/`, `POST /payment-requests/<uuid>/confirm-cash/`, `POST /payment-requests/<uuid>/cancel/`, `GET /payment-requests/<uuid>/qr/`, `GET /payments/` (filterable by `customer`, `status`, `reconciliation_status`, `payment_method`, `start_date`, `end_date`, `search`, `invoice`), `GET /payments/summary/`, `POST /payments/import-statement/`, `GET /refunds/`, `GET /refunds/<uuid>/`
-- **Reconciliation**: `GET /reconciliation/`, `POST /reconciliation/run/`, `POST /reconciliation/<uuid>/confirm/`, `POST /reconciliation/<uuid>/reject/`, `GET /reconciliation/summary/`
-- **Bills, Reports, Notifications, Voice**: `/bills/`, `/reports/`, `/notifications/`, `/voice/transcribe/`, `/voice/interpret/`, `/voice/execute/`
-
----
-
-## Running Tests
-
-### PostgreSQL (Recommended — exercises row locking & concurrency)
-Provision a dedicated empty test database owned by your app role (never run tests against your dev database):
-```sql
-CREATE DATABASE test_myproject_db OWNER paytm_user;
+```http
+GET /api/v1/payments/
 ```
-Then run:
-```powershell
+
+Supported query parameters:
+
+```text
+customer
+status
+reconciliation_status
+payment_method
+start_date
+end_date
+search
+invoice
+ordering
+```
+
+Example:
+
+```http
+GET /api/v1/payments/?customer=<customer_uuid>&status=SUCCESS
+```
+
+This allows merchants to view payments associated with a particular customer without manually searching through the entire payment ledger.
+
+---
+
+## Testing & Verification
+
+Testing is particularly important for this project because financial operations must behave consistently.
+
+### Backend
+
+Run Django system checks:
+
+```bash
 python manage.py check
+```
+
+Check migration consistency:
+
+```bash
 python manage.py makemigrations --check --dry-run
+```
+
+Run backend tests:
+
+```bash
 python manage.py test --keepdb --verbosity 1
 ```
 
-### In-Memory SQLite (Fast unit/regression checks; skips PG-only concurrency tests)
-```powershell
-$env:DATABASE_URL="sqlite:///:memory:"
-python manage.py test --verbosity 1
-```
+Use a dedicated test database. Do not run tests against your development database.
 
-### Data Migration Utilities (Strictly Read-Only)
-```powershell
-python -m unittest scripts.data_migration.tests.test_snapshot scripts.data_migration.tests.test_preflight -v
-```
+### Frontend
 
-### Frontend Checks
-```powershell
+```bash
 cd frontend
+
 npm test
+
 npm run lint
+
 npm run build
 ```
 
+### Latest Recorded Verification
+
+The following results are from the latest reported verification run:
+
+| Verification | Result |
+|---|---|
+| PostgreSQL backend suite | 351/351 passed |
+| Customer payment filtering tests | 7/7 passed |
+| Migration preflight tests | 7/7 passed |
+| Frontend unit tests | 19/19 passed |
+| Django system check | Passed |
+| Migration consistency check | Passed |
+| Frontend lint | 0 errors |
+| Frontend production build | Passed |
+
+These are recorded results, not a guarantee that every environment will produce identical results. Run the commands above to verify the current checkout.
+
 ---
 
-## Demo Mode, Workflows & Known Limitations
+## Limitations & Engineering Trade-offs
 
-### Demo Mode
-The interface surfaces calm **Demo Mode** notices to make local simulation boundaries explicit without overwhelming day-to-day workflows:
-- **Refund workflow**: Overpayment refund obligations are created automatically during capped payment allocation/reconciliation. The Refund Details modal shows the reason, canonical financial breakdown, original payment/invoice/customer links, reconciliation summary, and persisted audit timeline. Processing a refund via the UI runs a **DEBUG-only internal ledger simulation** — it does **not** transfer money or prove bank settlement.
-- **OCR workflow**: Bill image upload and extraction run locally using **EasyOCR + OpenCV** (EXIF orientation correction, contrast enhancement, denoising, heuristic field parsing). **Bill OCR does not require Ollama.** Original uploaded images and raw OCR snapshots are preserved. Low-confidence extractions (`<50%`) require manual correction before validation, and financial records are never created from unverified OCR output.
-- **Voice AI workflow**: Uses local `faster-whisper` + **Ollama** (must be running locally for voice intent extraction). Financial voice actions require a 5-minute signed, single-use approval token.
+PaytmReconcile is a local portfolio project, not a fully deployed production financial platform. There are several areas where the current implementation has limitations.
 
-### Explicitly Documented Limitations
-- This is a **local portfolio project** — not deployed to production.
-- Refund processing is **simulated**, not real bank/provider settlement.
-- **No real PSP webhooks** (Paytm/Razorpay/etc.) are integrated.
-- Handwritten bill OCR may misread noisy or cursive handwriting; **manual verification is required** for low-confidence fields.
-- **Redis** and **Ollama** are **optional** local dependencies; Ollama must be running locally for Voice AI features that depend on it.
-- Historical SQLite migration exceptions (`db.sqlite3` → PostgreSQL) have **not** been silently corrected and remain gated on owner disposition.
+I have documented these rather than presenting simulated or partially verified functionality as production-grade infrastructure.
 
-### Screenshots
-Authenticated workspace screenshots should be captured locally after signing in with your merchant account (do not commit customer PII or private bill images). See `../FINAL_BROWSER_QA_REPORT.md` for verified `/login` checks and viewport results.
+### 1. No Live Payment Provider Integration
 
-### Future Improvements
-- Real payment/refund provider integrations with webhook signature verification.
-- Immutable append-only reconciliation history table (`TD-03`) and conditional unique constraint on notifications (`TD-04`).
-- React component-level test harness (Vitest/Testing Library) and Playwright E2E suite.
-- Production WSGI/ASGI server (e.g. Gunicorn), TLS/HSTS domain configuration, CI/CD, monitoring, and backup/restore drills.
+Payment transactions are currently recorded through internal workflows and development simulators.
 
-## Security & Operational Notes
+There is no live integration with Paytm, Razorpay, Stripe, or another payment provider.
 
-- `.env`, SQLite databases (`*.sqlite3`), uploaded `media/`, local dumps (`data.json`), virtual environments, and logs are excluded via `.gitignore` and `.dockerignore`.
-- Development simulators (`/api/v1/simulate/` and `/api/v1/refunds/<uuid>/process/`) return `404` when `DEBUG=False`.
-- Before deploying to production, configure a production WSGI/ASGI server (e.g. Gunicorn), TLS termination, external secret management, live Redis/Celery workers, automated backups/restores, and real payment-provider webhooks.
+**Impact:** The application does not independently verify whether money has actually settled in a bank account.
+
+### 2. Refunds Are Internally Recorded
+
+Refund workflows update the application's internal financial records.
+
+**Impact:** A refund marked as completed in the application does not mean that money has actually been transferred back to the customer.
+
+### 3. Background Services Require Local Dependencies
+
+Redis and Ollama are external local dependencies for certain workflows.
+
+**Impact:** Features that depend on these services may not work when the corresponding service is unavailable.
+
+### 4. OCR Is Not Always Accurate
+
+Handwritten bills, low-resolution images, and unclear documents can lead to incorrect OCR extraction.
+
+**Impact:** Extracted information should be reviewed before it is used to create financial records.
+
+### 5. Historical Data Requires Manual Review
+
+The legacy SQLite database contains historical financial inconsistencies.
+
+These records have not been silently corrected or automatically promoted into the PostgreSQL database.
+
+**Impact:** Historical migration requires explicit review and approval of the identified exceptions.
+
+### 6. Production Infrastructure Is Not Implemented
+
+The current focus is local development and project completion.
+
+Production hosting, monitoring, automated backups, and disaster recovery are outside the current scope.
+
+### 7. Some Audit Workflows Can Be Improved
+
+The current reconciliation history maintains associated audit information, but a fully immutable, append-only financial event ledger would provide stronger historical traceability.
+
+---
+
+## Future Roadmap
+
+There are several meaningful ways this project could evolve.
+
+I would prioritize improvements that strengthen financial correctness and reliability before adding more visual features.
+
+| Priority | Feature | Why It Matters |
+|---|---|---|
+| High | Payment provider integration | Verify actual payment events through signed webhooks |
+| High | Immutable financial event ledger | Preserve a trustworthy history of financial changes |
+| High | Automated backup and recovery | Protect important financial records |
+| High | End-to-end testing | Validate complete frontend-to-backend workflows |
+| Medium | Notification idempotency | Prevent duplicate financial notifications |
+| Medium | Advanced reconciliation rules | Improve matching accuracy for complex bank statements |
+| Medium | Multi-currency support | Support businesses handling multiple currencies |
+| Medium | Scheduled recurring invoices | Reduce manual invoice creation |
+| Medium | Advanced analytics | Provide deeper insights into receivables and cash flow |
+| Low | Exportable audit reports | Make financial reviews easier |
+| Low | Improved OCR confidence handling | Make document extraction more transparent |
+
+These are possible future enhancements, not features currently claimed as implemented.
+
+---
+
+## Screenshots
+
+Screenshots of the application can be added here.
+
+Suggested screenshots:
+
+- Login and merchant registration
+- Financial dashboard
+- Customer financial profile
+- Customer-filtered payment ledger
+- Invoice management
+- Reconciliation workspace
+- Refund detail view
+- Reports and analytics
+
+Example:
+
+```markdown
+![Dashboard](docs/screenshots/dashboard.png)
+
+![Payments](docs/screenshots/payments.png)
+
+![Reconciliation](docs/screenshots/reconciliation.png)
+```
+
+Only add screenshots that exist in the repository. Remove customer names, email addresses, phone numbers, and other sensitive information before publishing.
+
+---
+
+## What I Learned Building This Project
+
+Building PaytmReconcile helped me explore several practical backend engineering challenges:
+
+- Designing REST APIs using Django REST Framework.
+- Structuring business logic across models, serializers, views, and services.
+- Implementing merchant-level data isolation.
+- Handling financial calculations using Decimal arithmetic.
+- Managing database transactions and concurrent payment allocations.
+- Designing payment and invoice relationships.
+- Building reconciliation workflows and handling unmatched transactions.
+- Writing regression tests for financial edge cases.
+- Integrating background processing and local AI-assisted workflows.
+- Connecting a React frontend with a Django backend.
+
+The biggest lesson was that building financial software is not just about implementing CRUD operations. The difficult part is maintaining consistency when transactions, allocations, refunds, and concurrent requests interact.
+
+---
+
+## Author
+
+**Hitesh Kumar Patel**
+
+GitHub: [@HiteshKPatel674](https://github.com/HiteshKPatel674)
+
+Repository: [PaytmReconcile](https://github.com/HiteshKPatel674/paytm_ai)
+
+---
+
+## License
+
+This project is currently maintained as a personal portfolio project. No open-source redistribution license has been specified yet.
