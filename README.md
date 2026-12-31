@@ -1,14 +1,14 @@
-# PaytmReconcile
+# ReconLedger
 
 ### A Full-Stack Financial Operations & Payment Reconciliation Platform
 
-PaytmReconcile is a full-stack application built to simplify how businesses manage invoices, track customer payments, monitor outstanding balances, and reconcile incoming transactions.
+ReconLedger is a full-stack application built to simplify how businesses manage invoices, track customer payments, monitor outstanding balances, and reconcile incoming transactions.
 
 The idea behind this project is straightforward: financial operations should be easier to understand, easier to track, and less dependent on manual calculations.
 
 Instead of managing invoices, payments, refunds, and reconciliation records across different places, merchants can use one workspace to monitor their financial activity and investigate discrepancies.
 
-I built PaytmReconcile to explore the engineering challenges behind financial software, particularly transaction integrity, payment allocation, merchant-level data isolation, and accurate financial calculations.
+I built ReconLedger to explore the engineering challenges behind financial software, particularly transaction integrity, payment allocation, merchant-level data isolation, and accurate financial calculations.
 
 > **Project status:** Local portfolio project. The backend and frontend test suites have passed their latest recorded verification runs. Payment and refund workflows currently use internal records and development simulations, not live payment-provider settlement.
 
